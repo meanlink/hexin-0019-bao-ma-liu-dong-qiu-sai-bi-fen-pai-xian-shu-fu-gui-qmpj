@@ -42,6 +42,27 @@
 | backend/domain | 设备、夹具、扫测、特征选择、备件及装车复归 |
 | backend/migrations | 设备状态、扫测、诊断和实物签收约束 |
 | backend/core | HTTP 服务、授权、审计与任务队列 |
+| verify | 仅依赖标准库+sqlite 的盲测规则离线验证台 |
+
+## 赛前盲测：灯段-only 对现用模型
+
+赛前在整组留盲的参考板上对比两套模型各会判错什么，盲标签在两套模型交齐预测前密封。
+
+- **整组隔离**：`blind_trace` 只收留盲 `scan_group`（演示为 21–24 组，与训练组 1–12 零重叠）；
+  两套模型的训练包按组整组剔除留盲板，杜绝任何盲板信号进入拟合。
+- **两套模型**：`lamp_only` 仅看 6 个灯段亮灭特征；`full_signal` 为现用全信号模型，额外使用
+  稳定时间与电流。两者共用方差筛选→互信息→标准化→逻辑回归框架，差异只在输入特征。
+- **断点续跑、重试不覆盖**：`POST /blind/trials/{id}/run` 对每个 (模型, 盲板) 补齐缺失预测，
+  已交预测命中唯一约束 `ON CONFLICT DO NOTHING`，重试绝不覆盖。
+- **交齐才揭标签**：两套模型对全部盲板交齐前，读标签、揭盲、发成绩一律被拒；`GET
+  /blind/trials/{id}/progress` 可在密封期看进度而不泄露标签。
+- **改标与发成绩同事务**：`POST /blind/trials/{id}/relabel-and-issue` 先落定新标签（旧标签留痕于
+  `blind_label_change`），再用**原预测按新标签**在同一事务重算并签发。
+- **按快照复算**：每次签发把当时的预测与标签冻结为快照并记 sha256；`POST
+  /blind/issues/{issue_id}/recompute` 仅凭快照复算，后续改标不影响历史成绩。
+- 成绩按模型输出混淆矩阵、逐类错判数（错成哪一类）及两模型结论不一致的标本清单。
+
+无 Docker/Postgres 环境可用 `python3 -I verify/run_verify.py` 跑通上述全部规则的端到端验证（见 verify/README.md）。
 
 设备阶段 check_due、repairing、awaiting_retest 和 ready 在 010_scoreboard_gear.sql、boards.py、sweep_rules.py、cards.py、road_release.py 使用。diagnosis 和 retest 在 020_pattern_sweeps.sql、signal_input.py、sweeps.py 和各业务校验中使用。reseat 与 swap 在 030_restore_cards.sql、card_input.py 和 cards.py 使用。
 
